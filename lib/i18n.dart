@@ -172,6 +172,26 @@ const Map<String, String> _ar = {
   '0 = pas d\'alerte': '0 = بلا تنبيه',
   'Caméra': 'الكاميرا',
   'Galerie': 'الصور',
+  'Facturer des bons': 'فوترة الوصولات',
+  'Factures groupées': 'الفواتير المجمعة',
+  'Facture groupée': 'فاتورة مجمعة',
+  'Aucun bon à facturer': 'ما كاين حتى وصل للفوترة',
+  'Regrouper les produits identiques': 'جمع نفس السلع',
+  'Une ligne par produit': 'سطر واحد لكل سلعة',
+  'Détail par bon': 'التفصيل حسب الوصل',
+  'Créer la facture': 'إنشاء الفاتورة',
+  'Annuler la facture ?': 'إلغاء الفاتورة؟',
+  'Les bons redeviennent non facturés. Le stock et le crédit ne changent pas.':
+      'الوصولات غادي يرجعو بلا فاتورة. المخزون والكريدي ما كيتبدلوش.',
+  'Facturé': 'مفوتر',
+  'Bons de chargement': 'وصولات الشحن',
+  'Le stock sera remis à sa place.': 'المخزون غادي يرجع لبلاصتو.',
+  'Rapport camion': 'تقرير الشاحنة',
+  'Début': 'البداية',
+  'Chargé': 'المشحون',
+  'Vendu': 'المباع',
+  'Retour': 'المرجوع',
+  'Fin': 'النهاية',
 };
 
 TextDirection get appDir => isAr ? TextDirection.rtl : TextDirection.ltr;
