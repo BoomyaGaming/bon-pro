@@ -115,6 +115,12 @@ class _DocViewState extends State<DocView> {
                 partner == null ? tr(isSale ? 'Client comptoir' : 'Fournisseur') : toS(partner['name']),
                 style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
+              if (toS(doc['invoice_number']).isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text('✓ ${tr('Facturé')}: ${toS(doc['invoice_number'])}',
+                      style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.bold)),
+                ),
               if (toS(doc['location_name']).isNotEmpty)
                 Text('${tr('Emplacement')}: ${toS(doc['location_name'])}'),
               if (toS(doc['ref']).isNotEmpty) Text('${tr('Réf. fournisseur')}: ${toS(doc['ref'])}'),
