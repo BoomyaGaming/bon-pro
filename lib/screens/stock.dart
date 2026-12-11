@@ -4,6 +4,7 @@ import '../db.dart';
 import '../i18n.dart';
 import '../utils.dart';
 import 'common.dart';
+import 'transfers.dart';
 
 class StockScreen extends StatefulWidget {
   const StockScreen({super.key});
@@ -83,6 +84,19 @@ class _StockScreenState extends State<StockScreen> {
       appBar: AppBar(
         title: Text(tr('Stock')),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.local_shipping_outlined),
+            tooltip: tr('Rapport camion'),
+            onPressed: () => go(context, const TruckReport()),
+          ),
+          IconButton(
+            icon: const Icon(Icons.history),
+            tooltip: tr('Bons de chargement'),
+            onPressed: () async {
+              await go(context, const TransferList());
+              _load();
+            },
+          ),
           IconButton(icon: const Icon(Icons.add_business), tooltip: tr('Nouvel emplacement'), onPressed: () => _editLocation()),
         ],
       ),
@@ -424,11 +438,12 @@ class _TransferFormState extends State<TransferForm> {
                 snack(context, tr('Ajoutez au moins un produit'), error: true);
                 return;
               }
-              await DB.transfer(
+              final id = await DB.transfer(
                   fromLoc: fromLoc!, toLoc: toLoc!, lines: lines, date: date, note: note.text.trim());
               if (context.mounted) {
                 snack(context, tr('Enregistré'));
-                Navigator.pop(context);
+                Navigator.pushReplacement(
+                    context, MaterialPageRoute(builder: (_) => TransferView(id: id, autoPrint: true)));
               }
             },
           ),
