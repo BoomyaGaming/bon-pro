@@ -3,12 +3,6 @@
 set -e
 cd "$(dirname "$0")/.."
 
-# Police arabe/latine (Tajawal, licence OFL)
-mkdir -p assets/fonts
-for f in Tajawal-Regular Tajawal-Bold; do
-  [ -f "assets/fonts/$f.ttf" ] || curl -sfL -o "assets/fonts/$f.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/tajawal/$f.ttf"
-done
-
 if [ ! -d android ]; then
   flutter create --platforms=android --org ma.bonpro --project-name bon_pro .
   rm -rf test
