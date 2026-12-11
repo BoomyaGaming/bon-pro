@@ -85,7 +85,7 @@ class DB {
   static Future<void> init() async {
     db = await openDatabase(
       await path(),
-      version: 2,
+      version: 3,
       onUpgrade: (d, oldV, newV) async {
         if (oldV < 2) {
           await d.execute('ALTER TABLE products ADD COLUMN photo BLOB');
@@ -94,6 +94,7 @@ class DB {
           await d.execute('''UPDATE doc_lines SET cost = IFNULL((SELECT buy_price FROM products
               WHERE products.id = doc_lines.product_id), 0)''');
         }
+        if (oldV < 3) await _v3(d);
       },
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
@@ -185,6 +186,7 @@ class DB {
         await d.execute('CREATE INDEX idx_pay_partner ON payments(partner_id)');
         await d.execute('CREATE INDEX idx_pay_doc ON payments(doc_id)');
         await d.execute('CREATE INDEX idx_lines_doc ON doc_lines(doc_id)');
+        await _v3(d);
         await d.insert('locations', {'name': 'Dépôt principal', 'type': 'depot'});
         await d.insert('locations', {'name': 'Camion 1', 'type': 'vehicle'});
       },
@@ -290,14 +292,34 @@ class DB {
     return r.isEmpty ? 0 : toD(r.first['qty']);
   }
 
-  static Future<void> transfer({
+  /// Retourne l'id du bon de transfert (BC = chargement, BR = retour, BT = transfert)
+  static Future<int> transfer({
     required int fromLoc,
     required int toLoc,
     required List<LineDraft> lines,
     required String date,
     String? note,
   }) async {
-    await db.transaction((txn) async {
+    return db.transaction<int>((txn) async {
+      final locs = await txn.query('locations', columns: ['id', 'type']);
+      String typeOf(int id) {
+        for (final l in locs) {
+          if (toI(l['id']) == id) return toS(l['type']);
+        }
+        return '';
+      }
+
+      final fromV = typeOf(fromLoc) == 'vehicle', toV = typeOf(toLoc) == 'vehicle';
+      final prefix = (toV && !fromV) ? 'BC' : ((fromV && !toV) ? 'BR' : 'BT');
+      final number = await _nextNumber(txn, prefix, date);
+      final tid = await txn.insert('transfers', {
+        'number': number,
+        'date': date,
+        'created': nowStamp(),
+        'from_loc': fromLoc,
+        'to_loc': toLoc,
+        'note': note,
+      });
       for (final l in lines) {
         if (l.productId == null || l.qty == 0) continue;
         await _addStock(txn, l.productId!, fromLoc, -l.qty);
@@ -310,8 +332,10 @@ class DB {
           'qty': l.qty,
           'kind': 'transfer',
           'note': note,
+          'transfer_id': tid,
         });
       }
+      return tid;
     });
   }
 
@@ -609,6 +633,11 @@ class DB {
       LEFT JOIN locations l ON l.id=d.location_id WHERE d.id=?''', [id]);
     if (d.isEmpty) return null;
     final doc = Map<String, dynamic>.from(d.first);
+    final invId = toI(doc['invoice_id']);
+    if (invId != null) {
+      final inv = await db.query('invoices', columns: ['number'], where: 'id=?', whereArgs: [invId]);
+      if (inv.isNotEmpty) doc['invoice_number'] = inv.first['number'];
+    }
     final lines = await db.query('doc_lines', where: 'doc_id=?', whereArgs: [id], orderBy: 'id');
     final pays = await db.query('payments', where: 'doc_id=?', whereArgs: [id], orderBy: 'date, id');
     Map<String, dynamic>? partner;
@@ -778,5 +807,248 @@ class DB {
       SELECT COUNT(*) AS n FROM products p WHERE p.active = 1 AND p.min_stock > 0 AND
         IFNULL((SELECT SUM(s.qty) FROM stock s WHERE s.product_id = p.id), 0) <= p.min_stock''');
     return r.isEmpty ? 0 : toI(r.first['n']) ?? 0;
+  }
+
+  // ---------------- v3 : factures groupées + bons de transfert ----------------
+  static Future<void> _v3(DatabaseExecutor d) async {
+    await d.execute('ALTER TABLE documents ADD COLUMN invoice_id INTEGER');
+    await d.execute('ALTER TABLE stock_moves ADD COLUMN transfer_id INTEGER');
+    await d.execute('''CREATE TABLE IF NOT EXISTS invoices(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      number TEXT NOT NULL,
+      date TEXT NOT NULL,
+      created TEXT,
+      partner_id INTEGER,
+      grouped INTEGER NOT NULL DEFAULT 1,
+      subtotal REAL NOT NULL DEFAULT 0,
+      discount REAL NOT NULL DEFAULT 0,
+      total_ht REAL NOT NULL DEFAULT 0,
+      total_tva REAL NOT NULL DEFAULT 0,
+      total REAL NOT NULL DEFAULT 0,
+      notes TEXT)''');
+    await d.execute('''CREATE TABLE IF NOT EXISTS transfers(
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      number TEXT NOT NULL,
+      date TEXT NOT NULL,
+      created TEXT,
+      from_loc INTEGER,
+      to_loc INTEGER,
+      note TEXT)''');
+  }
+
+  static String _in(int n) => List.filled(n, '?').join(',');
+
+  // ---------------- Factures groupées ----------------
+  static Future<List<Map<String, dynamic>>> unbilledBons(int partnerId, {String? from, String? to}) async {
+    final args = <Object?>[partnerId];
+    var w = "d.kind='sale' AND d.type='bon' AND d.partner_id=? AND d.invoice_id IS NULL";
+    if (from != null) {
+      w += ' AND d.date>=?';
+      args.add(from);
+    }
+    if (to != null) {
+      w += ' AND d.date<=?';
+      args.add(to);
+    }
+    return db.rawQuery('''
+      SELECT d.*, (SELECT COUNT(*) FROM doc_lines WHERE doc_id=d.id) AS n_lines
+      FROM documents d WHERE $w ORDER BY d.date, d.id''', args);
+  }
+
+  static Future<int> createInvoice({
+    required int partnerId,
+    required List<int> docIds,
+    required String date,
+    bool grouped = true,
+  }) async {
+    return db.transaction<int>((txn) async {
+      final docs = await txn.query('documents',
+          where: 'id IN (${_in(docIds.length)}) AND invoice_id IS NULL', whereArgs: docIds);
+      double sub = 0, disc = 0, ht = 0, tva = 0, tot = 0;
+      for (final d in docs) {
+        sub += toD(d['subtotal']);
+        disc += toD(d['discount']);
+        ht += toD(d['total_ht']);
+        tva += toD(d['total_tva']);
+        tot += toD(d['total']);
+      }
+      final number = await _nextNumber(txn, 'FA', date);
+      final id = await txn.insert('invoices', {
+        'number': number,
+        'date': date,
+        'created': nowStamp(),
+        'partner_id': partnerId,
+        'grouped': grouped ? 1 : 0,
+        'subtotal': sub,
+        'discount': disc,
+        'total_ht': ht,
+        'total_tva': tva,
+        'total': tot,
+      });
+      final ids = docs.map((d) => toI(d['id'])).toList();
+      await txn.rawUpdate('UPDATE documents SET invoice_id=? WHERE id IN (${_in(ids.length)})', [id, ...ids]);
+      return id;
+    });
+  }
+
+  static Future<List<Map<String, dynamic>>> invoices({int? partnerId}) async {
+    final args = <Object?>[];
+    var w = '';
+    if (partnerId != null) {
+      w = 'WHERE i.partner_id=?';
+      args.add(partnerId);
+    }
+    return db.rawQuery('''
+      SELECT i.*, p.name AS partner_name,
+        (SELECT COUNT(*) FROM documents WHERE invoice_id=i.id) AS n_bons
+      FROM invoices i LEFT JOIN partners p ON p.id=i.partner_id
+      $w ORDER BY i.date DESC, i.id DESC LIMIT 500''', args);
+  }
+
+  static Future<Map<String, dynamic>?> invoiceFull(int id) async {
+    final r = await db.query('invoices', where: 'id=?', whereArgs: [id]);
+    if (r.isEmpty) return null;
+    final inv = Map<String, dynamic>.from(r.first);
+    final bons = await db.query('documents', where: 'invoice_id=?', whereArgs: [id], orderBy: 'date, id');
+    final ids = bons.map((b) => toI(b['id'])).toList();
+    List<Map<String, dynamic>> lines = [];
+    List<Map<String, dynamic>> pays = [];
+    if (ids.isNotEmpty) {
+      lines = await db.rawQuery('''
+        SELECT dl.*, d.number AS doc_number FROM doc_lines dl JOIN documents d ON d.id=dl.doc_id
+        WHERE dl.doc_id IN (${_in(ids.length)}) ORDER BY d.date, d.id, dl.id''', ids);
+      pays = await db.query('payments',
+          where: 'doc_id IN (${_in(ids.length)})', whereArgs: ids, orderBy: 'date, id');
+    }
+    final pid = toI(inv['partner_id']);
+    final partner = pid == null ? null : await DB.partner(pid);
+    final paid = pays
+        .where((y) => y['status'] != 'bounced')
+        .fold<double>(0, (s, y) => s + toD(y['amount']));
+    return {'invoice': inv, 'bons': bons, 'lines': lines, 'payments': pays, 'partner': partner, 'paid': paid};
+  }
+
+  static Future<void> deleteInvoice(int id) async {
+    await db.transaction((txn) async {
+      await txn.rawUpdate('UPDATE documents SET invoice_id=NULL WHERE invoice_id=?', [id]);
+      await txn.delete('invoices', where: 'id=?', whereArgs: [id]);
+    });
+  }
+
+  // ---------------- Bons de transfert ----------------
+  static Future<List<Map<String, dynamic>>> transfers({int? locationId}) async {
+    final args = <Object?>[];
+    var w = '';
+    if (locationId != null) {
+      w = 'WHERE t.from_loc=? OR t.to_loc=?';
+      args.addAll([locationId, locationId]);
+    }
+    return db.rawQuery('''
+      SELECT t.*, lf.name AS from_name, lt.name AS to_name,
+        (SELECT COUNT(*) FROM stock_moves WHERE transfer_id=t.id) AS n_lines,
+        (SELECT IFNULL(SUM(qty),0) FROM stock_moves WHERE transfer_id=t.id) AS qty
+      FROM transfers t
+      LEFT JOIN locations lf ON lf.id=t.from_loc
+      LEFT JOIN locations lt ON lt.id=t.to_loc
+      $w ORDER BY t.date DESC, t.id DESC LIMIT 500''', args);
+  }
+
+  static Future<Map<String, dynamic>?> transferFull(int id) async {
+    final r = await db.rawQuery('''
+      SELECT t.*, lf.name AS from_name, lt.name AS to_name FROM transfers t
+      LEFT JOIN locations lf ON lf.id=t.from_loc
+      LEFT JOIN locations lt ON lt.id=t.to_loc WHERE t.id=?''', [id]);
+    if (r.isEmpty) return null;
+    final lines = await db.rawQuery('''
+      SELECT m.product_id, m.qty, p.name, p.name_ar, p.unit, p.sell_price, p.buy_price
+      FROM stock_moves m JOIN products p ON p.id=m.product_id
+      WHERE m.transfer_id=? ORDER BY p.name COLLATE NOCASE''', [id]);
+    return {'transfer': r.first, 'lines': lines};
+  }
+
+  static Future<void> deleteTransfer(int id) async {
+    await db.transaction((txn) async {
+      final moves = await txn.query('stock_moves', where: 'transfer_id=?', whereArgs: [id]);
+      for (final m in moves) {
+        final pid = toI(m['product_id'])!;
+        final q = toD(m['qty']);
+        final f = toI(m['from_loc']), t = toI(m['to_loc']);
+        if (f != null) await _addStock(txn, pid, f, q);
+        if (t != null) await _addStock(txn, pid, t, -q);
+      }
+      await txn.delete('stock_moves', where: 'transfer_id=?', whereArgs: [id]);
+      await txn.delete('transfers', where: 'id=?', whereArgs: [id]);
+    });
+  }
+
+  // ---------------- Rapport camion ----------------
+  /// Pour un emplacement et une date : début, chargé, vendu, retour, autre, fin par produit
+  static Future<Map<String, dynamic>> truckReport(int locId, String date) async {
+    final stock = await db.query('stock', where: 'location_id=?', whereArgs: [locId]);
+    final cur = <int, double>{};
+    for (final s in stock) {
+      cur[toI(s['product_id'])!] = toD(s['qty']);
+    }
+    final moves = await db.rawQuery('''
+      SELECT product_id, date, from_loc, to_loc, qty, kind FROM stock_moves
+      WHERE (from_loc=? OR to_loc=?) AND date>=?''', [locId, locId, date]);
+    final after = <int, double>{}, loaded = <int, double>{}, sold = <int, double>{};
+    final returned = <int, double>{}, other = <int, double>{};
+    void add(Map<int, double> m, int k, double v) => m[k] = (m[k] ?? 0) + v;
+    for (final m in moves) {
+      final pid = toI(m['product_id'])!;
+      final q = toD(m['qty']);
+      final incoming = toI(m['to_loc']) == locId;
+      final signed = incoming ? q : -q;
+      if (toS(m['date']).compareTo(date) > 0) {
+        add(after, pid, signed);
+        continue;
+      }
+      final kind = toS(m['kind']);
+      if (kind == 'transfer' && incoming) {
+        add(loaded, pid, q);
+      } else if (kind == 'transfer') {
+        add(returned, pid, q);
+      } else if (kind == 'sale') {
+        add(sold, pid, q);
+      } else {
+        add(other, pid, signed);
+      }
+    }
+    final ids = <int>{...cur.keys, ...loaded.keys, ...sold.keys, ...returned.keys, ...other.keys};
+    final prods = await db.query('products', columns: ['id', 'name', 'unit', 'sell_price']);
+    final rows = <Map<String, dynamic>>[];
+    for (final p in prods) {
+      final id = toI(p['id'])!;
+      if (!ids.contains(id)) continue;
+      final fin = (cur[id] ?? 0) - (after[id] ?? 0);
+      final l = loaded[id] ?? 0, s = sold[id] ?? 0, r = returned[id] ?? 0, o = other[id] ?? 0;
+      final debut = fin - l + s + r - o;
+      if (debut == 0 && l == 0 && s == 0 && r == 0 && o == 0 && fin == 0) continue;
+      rows.add({
+        'name': p['name'],
+        'unit': p['unit'],
+        'debut': debut,
+        'loaded': l,
+        'sold': s,
+        'returned': r,
+        'other': o,
+        'fin': fin,
+      });
+    }
+    rows.sort((a, b) => toS(a['name']).toLowerCase().compareTo(toS(b['name']).toLowerCase()));
+    final sales = await db.rawQuery('''
+      SELECT COUNT(*) AS n, IFNULL(SUM(total),0) AS total FROM documents
+      WHERE kind='sale' AND location_id=? AND date=?''', [locId, date]);
+    final pays = await db.rawQuery('''
+      SELECT y.method, IFNULL(SUM(y.amount),0) AS total FROM payments y
+      JOIN documents d ON d.id=y.doc_id
+      WHERE d.location_id=? AND y.date=? AND y.direction='in' GROUP BY y.method''', [locId, date]);
+    return {
+      'rows': rows,
+      'n_sales': sales.isEmpty ? 0 : toI(sales.first['n']) ?? 0,
+      'sales': sales.isEmpty ? 0.0 : toD(sales.first['total']),
+      'payments': pays,
+    };
   }
 }

@@ -589,3 +589,77 @@ class ProductThumb extends StatelessWidget {
     );
   }
 }
+
+/// Menu d'impression pour n'importe quel document (facture groupée, etc.)
+Future<void> showPrintSheetFor(BuildContext context, Future<PrintData?> Function() load) async {
+  final def = DB.get('ticket_width', '58');
+  Future<void> pdf(String f, bool share) async {
+    final d = await load();
+    if (d == null) return;
+    try {
+      if (share) {
+        await PdfOut.shareDoc(d, f);
+      } else {
+        await PdfOut.printDoc(d, f);
+      }
+    } catch (e) {
+      if (context.mounted) snack(context, 'Erreur: $e', error: true);
+    }
+  }
+
+  await showModalBottomSheet(
+    context: context,
+    showDragHandle: true,
+    builder: (c) => SafeArea(
+      child: Wrap(children: [
+        for (final mm in [58, 80])
+          ListTile(
+            leading: const Icon(Icons.receipt_long),
+            title: Text('${tr(mm == 58 ? 'Ticket 58mm' : 'Ticket 80mm')}${def == '$mm' ? '  ✓' : ''}'),
+            subtitle: Text(tr('Imprimante Bluetooth')),
+            onTap: () {
+              Navigator.pop(c);
+              printTicketFor(context, load, mm);
+            },
+          ),
+        ListTile(
+          leading: const Icon(Icons.description),
+          title: Text(tr('Feuille A4')),
+          onTap: () {
+            Navigator.pop(c);
+            pdf('A4', false);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.description_outlined),
+          title: Text(tr('Feuille A5')),
+          onTap: () {
+            Navigator.pop(c);
+            pdf('A5', false);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.share, color: Colors.green),
+          title: Text('${tr('Partager PDF')} (WhatsApp) A4'),
+          onTap: () {
+            Navigator.pop(c);
+            pdf('A4', true);
+          },
+        ),
+      ]),
+    ),
+  );
+}
+
+Future<void> printTicketFor(BuildContext context, Future<PrintData?> Function() load, int mm) async {
+  final d = await load();
+  if (d == null || !context.mounted) return;
+  snack(context, '...');
+  try {
+    final err = await BtPrinter.printDoc(d, mm);
+    if (!context.mounted) return;
+    snack(context, err ?? tr('Impression envoyée'), error: err != null);
+  } catch (e) {
+    if (context.mounted) snack(context, 'Erreur: $e', error: true);
+  }
+}
