@@ -451,3 +451,87 @@ class PdfOut {
   }
 }
 
+/// Titre d'un bon de transfert selon son numéro
+List<String> transferTitles(String number) {
+  if (number.startsWith('BC')) return ['BON DE CHARGEMENT', 'وصل الشحن'];
+  if (number.startsWith('BR')) return ['BON DE RETOUR', 'وصل الإرجاع'];
+  return ['BON DE TRANSFERT', 'وصل التحويل'];
+}
+
+Future<Uint8List> buildTransferPdf(Map<String, dynamic> t, List<Map<String, dynamic>> lines, PdfPageFormat format) async {
+  final theme = await _loadTheme();
+  final a5 = format.width < 450;
+  final fs = a5 ? 8.0 : 10.0;
+  final titles = transferTitles(toS(t['number']));
+  double qt = 0, val = 0;
+  for (final l in lines) {
+    qt += toD(l['qty']);
+    val += toD(l['qty']) * toD(l['sell_price']);
+  }
+  final doc = pw.Document(title: toS(t['number']));
+  doc.addPage(pw.MultiPage(
+    pageFormat: format,
+    theme: theme,
+    margin: pw.EdgeInsets.all(a5 ? 18 : 32),
+    footer: (ctx) => _footer(ctx, fs),
+    build: (ctx) => [
+      _header(fs, null, titleFr: titles[0], titleAr: titles[1]),
+      pw.SizedBox(height: 6),
+      _t('N° : ${toS(t['number'])}    Date : ${showDate(toS(t['date']))}', size: fs * 1.1, bold: true),
+      pw.SizedBox(height: 6),
+      _t('De : ${toS(t['from_name'])}   →   Vers : ${toS(t['to_name'])}', size: fs * 1.1),
+      if (toS(t['note']).isNotEmpty) _t('Note : ${toS(t['note'])}', size: fs),
+      pw.SizedBox(height: 10),
+      pw.Table(
+        border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+        columnWidths: const {
+          0: pw.FlexColumnWidth(5),
+          1: pw.FlexColumnWidth(1.6),
+          2: pw.FlexColumnWidth(1.8),
+          3: pw.FlexColumnWidth(2),
+        },
+        children: [
+          pw.TableRow(children: [
+            for (final h in ['Désignation', 'Qté', 'P.U.', 'Valeur'])
+              _cell(h, fs, bold: true, bg: PdfColors.blue100),
+          ]),
+          for (final l in lines)
+            pw.TableRow(children: [
+              _cell(toS(l['name']), fs),
+              _cell('${qtyFmt(toD(l['qty']))} ${toS(l['unit'])}', fs, align: pw.TextAlign.right),
+              _cell(money(toD(l['sell_price']), dh: false), fs, align: pw.TextAlign.right),
+              _cell(money(toD(l['qty']) * toD(l['sell_price']), dh: false), fs, align: pw.TextAlign.right),
+            ]),
+        ],
+      ),
+      pw.SizedBox(height: 10),
+      pw.Align(
+        alignment: pw.Alignment.centerRight,
+        child: pw.Container(
+          width: 250,
+          child: pw.Column(children: [
+            _totRow('Articles', 'عدد السلع', '${lines.length}  (${qtyFmt(qt)} u.)', fs),
+            _totRow('Valeur (prix vente)', 'القيمة', money(val), fs, big: true),
+          ]),
+        ),
+      ),
+      pw.SizedBox(height: 30),
+      pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+        _t('Magasinier / المخزني', size: fs),
+        _t('Chauffeur / السائق', size: fs),
+      ]),
+    ],
+  ));
+  return doc.save();
+}
+
+Future<void> outputTransferPdf(Map<String, dynamic> t, List<Map<String, dynamic>> lines, String f,
+    {required bool share}) async {
+  final format = formatFor(f);
+  final bytes = await buildTransferPdf(t, lines, format);
+  if (share) {
+    await Printing.sharePdf(bytes: bytes, filename: '${toS(t['number'])}.pdf');
+  } else {
+    await Printing.layoutPdf(onLayout: (_) async => bytes, name: toS(t['number']), format: format, dynamicLayout: false);
+  }
+}
