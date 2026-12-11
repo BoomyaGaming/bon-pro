@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../db.dart';
@@ -204,6 +206,7 @@ class _ProductPickerState extends State<_ProductPicker> {
                       final st = toD(widget.locationId == null ? p['stock_total'] : p['stock_here']);
                       return ListTile(
                         dense: true,
+                        leading: ProductThumb(p['photo'], size: 40),
                         title: Text(toS(p['name'])),
                         subtitle: Text(
                             '${money(toD(p['sell_price']))}  •  ${tr('Stock')}: ${qtyFmt(st)} ${toS(p['unit'])}'),
@@ -557,6 +560,32 @@ class LocationDropdown extends StatelessWidget {
           onChanged: onChanged,
         ),
       ),
+    );
+  }
+}
+
+/// Photo du produit (ou icône si pas de photo)
+class ProductThumb extends StatelessWidget {
+  final Object? photo;
+  final double size;
+  const ProductThumb(this.photo, {super.key, this.size = 46});
+  @override
+  Widget build(BuildContext context) {
+    final b = photo;
+    if (b is Uint8List && b.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: Image.memory(b, width: size, height: size, fit: BoxFit.cover, gaplessPlayback: true),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Icon(Icons.inventory_2, color: Colors.grey.shade500, size: size * 0.5),
     );
   }
 }
