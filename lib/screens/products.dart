@@ -1,4 +1,7 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../db.dart';
 import '../i18n.dart';
@@ -51,7 +54,9 @@ class _ProductListState extends State<ProductList> {
                   itemBuilder: (c, i) {
                     final p = items[i];
                     final st = toD(p['stock_total']);
+                    final low = toD(p['min_stock']) > 0 && st <= toD(p['min_stock']);
                     return ListTile(
+                      leading: ProductThumb(p['photo']),
                       title: Text(toS(p['name'])),
                       subtitle: Text([
                         if (toS(p['name_ar']).isNotEmpty) toS(p['name_ar']),
@@ -65,7 +70,9 @@ class _ProductListState extends State<ProductList> {
                               style: const TextStyle(fontWeight: FontWeight.bold)),
                           Text('${tr('Stock')}: ${qtyFmt(st)} ${toS(p['unit'])}',
                               style: TextStyle(
-                                  fontSize: 12, color: st <= 0 ? Colors.red : Colors.grey.shade700)),
+                                  fontSize: 12,
+                                  fontWeight: low ? FontWeight.bold : null,
+                                  color: (st <= 0 || low) ? Colors.red : Colors.grey.shade700)),
                         ],
                       ),
                       onTap: () async {
@@ -98,7 +105,21 @@ class _ProductFormState extends State<ProductForm> {
   late final buy = TextEditingController(text: p['buy_price'] == null ? '' : toD(p['buy_price']).toString());
   late final tva = TextEditingController(
       text: p['tva'] == null ? DB.get('default_tva', '20') : qtyFmt(toD(p['tva'])).replaceAll(',', '.'));
+  late final minStock = TextEditingController(
+      text: toD(p['min_stock']) == 0 ? '' : qtyFmt(toD(p['min_stock'])).replaceAll(',', '.'));
+  late Uint8List? photo = p['photo'] is Uint8List ? p['photo'] as Uint8List : null;
   List<Map<String, dynamic>> stock = [];
+
+  Future<void> _pick(ImageSource src) async {
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 600, maxHeight: 600, imageQuality: 70);
+      if (x == null) return;
+      final b = await x.readAsBytes();
+      if (mounted) setState(() => photo = b);
+    } catch (e) {
+      if (mounted) snack(context, 'Erreur: $e', error: true);
+    }
+  }
 
   @override
   void initState() {
@@ -125,6 +146,8 @@ class _ProductFormState extends State<ProductForm> {
       'sell_price': parseNum(sell.text),
       'buy_price': parseNum(buy.text),
       'tva': parseNum(tva.text),
+      'min_stock': parseNum(minStock.text),
+      'photo': photo,
     });
     if (mounted) Navigator.pop(context, id);
   }
@@ -151,6 +174,26 @@ class _ProductFormState extends State<ProductForm> {
         ],
       ),
       body: ListView(padding: const EdgeInsets.all(16), children: [
+        Center(child: ProductThumb(photo, size: 130)),
+        const SizedBox(height: 8),
+        Wrap(alignment: WrapAlignment.center, spacing: 8, children: [
+          OutlinedButton.icon(
+            icon: const Icon(Icons.photo_camera),
+            label: Text(tr('Caméra')),
+            onPressed: () => _pick(ImageSource.camera),
+          ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.photo_library),
+            label: Text(tr('Galerie')),
+            onPressed: () => _pick(ImageSource.gallery),
+          ),
+          if (photo != null)
+            IconButton(
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              onPressed: () => setState(() => photo = null),
+            ),
+        ]),
+        const SizedBox(height: 16),
         TextField(controller: name, decoration: InputDecoration(labelText: '${tr('Nom')} *')),
         const SizedBox(height: 12),
         TextField(
@@ -190,6 +233,12 @@ class _ProductFormState extends State<ProductForm> {
           controller: tva,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           decoration: InputDecoration(labelText: tr('TVA %'), helperText: '0 / 7 / 10 / 14 / 20'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: minStock,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(labelText: tr('Stock minimum (alerte)'), helperText: tr('0 = pas d\'alerte')),
         ),
         const SizedBox(height: 20),
         FilledButton.icon(

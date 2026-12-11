@@ -85,7 +85,16 @@ class DB {
   static Future<void> init() async {
     db = await openDatabase(
       await path(),
-      version: 1,
+      version: 2,
+      onUpgrade: (d, oldV, newV) async {
+        if (oldV < 2) {
+          await d.execute('ALTER TABLE products ADD COLUMN photo BLOB');
+          await d.execute('ALTER TABLE products ADD COLUMN min_stock REAL NOT NULL DEFAULT 0');
+          await d.execute('ALTER TABLE doc_lines ADD COLUMN cost REAL NOT NULL DEFAULT 0');
+          await d.execute('''UPDATE doc_lines SET cost = IFNULL((SELECT buy_price FROM products
+              WHERE products.id = doc_lines.product_id), 0)''');
+        }
+      },
       onCreate: (d, v) async {
         await d.execute('CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT)');
         await d.execute('''CREATE TABLE locations(
@@ -102,6 +111,8 @@ class DB {
           sell_price REAL NOT NULL DEFAULT 0,
           buy_price REAL NOT NULL DEFAULT 0,
           tva REAL NOT NULL DEFAULT 20,
+          photo BLOB,
+          min_stock REAL NOT NULL DEFAULT 0,
           active INTEGER NOT NULL DEFAULT 1)''');
         await d.execute('''CREATE TABLE stock(
           product_id INTEGER NOT NULL,
@@ -155,7 +166,8 @@ class DB {
           qty REAL NOT NULL,
           price REAL NOT NULL,
           tva REAL NOT NULL DEFAULT 0,
-          total REAL NOT NULL)''');
+          total REAL NOT NULL,
+          cost REAL NOT NULL DEFAULT 0)''');
         await d.execute('''CREATE TABLE payments(
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           direction TEXT NOT NULL,
@@ -459,6 +471,15 @@ class DB {
     for (final l in lines) {
       ht += (l.total * ratio) / (1 + l.tva / 100);
     }
+    // coût d'achat au moment de la vente (pour le bénéfice)
+    final costs = <int, double>{};
+    if (kind == 'sale') {
+      for (final l in lines) {
+        if (l.productId == null) continue;
+        final r = await db.query('products', columns: ['buy_price'], where: 'id=?', whereArgs: [l.productId]);
+        costs[l.productId!] = r.isEmpty ? 0 : toD(r.first['buy_price']);
+      }
+    }
     final prefix = kind == 'purchase' ? 'BA' : (type == 'facture' ? 'FA' : 'BL');
     return db.transaction<int>((txn) async {
       final number = await _nextNumber(txn, prefix, date);
@@ -489,6 +510,7 @@ class DB {
           'price': l.price,
           'tva': l.tva,
           'total': l.total,
+          'cost': kind == 'sale' ? (costs[l.productId] ?? 0) : l.price,
         });
         if (l.productId != null) {
           final sale = kind == 'sale';
@@ -683,6 +705,7 @@ class DB {
       'cheq_in_7': await one('''
           SELECT IFNULL(SUM(amount),0) FROM payments WHERE direction='in' AND status='pending'
           AND method IN ('cheque','effet') AND due_date<=?''', [in7]),
+      'low_stock': (await lowStockCount()).toDouble(),
       'cheq_out_7': await one('''
           SELECT IFNULL(SUM(amount),0) FROM payments WHERE direction='out' AND status='pending'
           AND method IN ('cheque','effet') AND due_date<=?''', [in7]),
@@ -703,5 +726,57 @@ class DB {
       FROM doc_lines dl JOIN documents d ON d.id=dl.doc_id
       WHERE d.kind='sale' AND d.date=? GROUP BY dl.product_id, dl.name ORDER BY total DESC''', [date]);
     return {'byLoc': byLoc, 'byMethod': byMethod, 'products': products};
+  }
+
+  // ---------------- Bénéfice ----------------
+  static const _rev = '(dl.total * CASE WHEN d.subtotal = 0 THEN 1 ELSE d.total / d.subtotal END)';
+
+  static Future<Map<String, dynamic>> profit(String from, String to) async {
+    final tot = await db.rawQuery('''
+      SELECT IFNULL(SUM($_rev),0) AS revenue, IFNULL(SUM(dl.qty * dl.cost),0) AS cost,
+        COUNT(DISTINCT d.id) AS n
+      FROM doc_lines dl JOIN documents d ON d.id = dl.doc_id
+      WHERE d.kind = 'sale' AND d.date >= ? AND d.date <= ?''', [from, to]);
+    final byProduct = await db.rawQuery('''
+      SELECT dl.name, dl.unit, SUM(dl.qty) AS qty, SUM($_rev) AS revenue, SUM(dl.qty * dl.cost) AS cost
+      FROM doc_lines dl JOIN documents d ON d.id = dl.doc_id
+      WHERE d.kind = 'sale' AND d.date >= ? AND d.date <= ?
+      GROUP BY dl.product_id, dl.name ORDER BY (SUM($_rev) - SUM(dl.qty * dl.cost)) DESC''', [from, to]);
+    final byLoc = await db.rawQuery('''
+      SELECT l.name, SUM($_rev) AS revenue, SUM(dl.qty * dl.cost) AS cost
+      FROM doc_lines dl JOIN documents d ON d.id = dl.doc_id
+      LEFT JOIN locations l ON l.id = d.location_id
+      WHERE d.kind = 'sale' AND d.date >= ? AND d.date <= ?
+      GROUP BY d.location_id ORDER BY revenue DESC''', [from, to]);
+    final byDay = await db.rawQuery('''
+      SELECT d.date, SUM($_rev) AS revenue, SUM(dl.qty * dl.cost) AS cost
+      FROM doc_lines dl JOIN documents d ON d.id = dl.doc_id
+      WHERE d.kind = 'sale' AND d.date >= ? AND d.date <= ?
+      GROUP BY d.date ORDER BY d.date DESC''', [from, to]);
+    return {
+      'total': tot.isEmpty ? <String, Object?>{} : tot.first,
+      'byProduct': byProduct,
+      'byLoc': byLoc,
+      'byDay': byDay,
+    };
+  }
+
+  // ---------------- État de stock ----------------
+  /// locationId null = tous les emplacements
+  static Future<List<Map<String, dynamic>>> stockState({int? locationId}) async {
+    final cond = locationId == null ? '' : 'AND s.location_id = $locationId';
+    return db.rawQuery('''
+      SELECT p.id, p.name, p.name_ar, p.unit, p.code, p.buy_price, p.sell_price, p.min_stock,
+        IFNULL((SELECT SUM(s.qty) FROM stock s WHERE s.product_id = p.id $cond), 0) AS qty,
+        IFNULL((SELECT SUM(s.qty) FROM stock s WHERE s.product_id = p.id), 0) AS qty_total
+      FROM products p WHERE p.active = 1
+      ORDER BY p.name COLLATE NOCASE''');
+  }
+
+  static Future<int> lowStockCount() async {
+    final r = await db.rawQuery('''
+      SELECT COUNT(*) AS n FROM products p WHERE p.active = 1 AND p.min_stock > 0 AND
+        IFNULL((SELECT SUM(s.qty) FROM stock s WHERE s.product_id = p.id), 0) <= p.min_stock''');
+    return r.isEmpty ? 0 : toI(r.first['n']) ?? 0;
   }
 }

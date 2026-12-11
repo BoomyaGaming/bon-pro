@@ -343,9 +343,86 @@ Future<Uint8List> buildStatementPdf(
   return doc.save();
 }
 
+Future<Uint8List> buildStockPdf(List<Map<String, dynamic>> rows, String locName) async {
+  final theme = await _loadTheme();
+  const fs = 9.5;
+  double qt = 0, vb = 0, vs = 0;
+  for (final x in rows) {
+    final q = toD(x['qty']);
+    qt += q;
+    vb += q * toD(x['buy_price']);
+    vs += q * toD(x['sell_price']);
+  }
+  final doc = pw.Document(title: 'Etat de stock');
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    theme: theme,
+    margin: const pw.EdgeInsets.all(28),
+    footer: (ctx) => _footer(ctx, fs),
+    build: (ctx) => [
+      _header(fs, null, titleFr: 'ÉTAT DE STOCK', titleAr: 'حالة المخزون'),
+      pw.SizedBox(height: 8),
+      _t('Emplacement : $locName', size: fs * 1.2, bold: true),
+      pw.SizedBox(height: 8),
+      pw.Table(
+        border: pw.TableBorder.all(width: 0.5, color: PdfColors.grey600),
+        columnWidths: const {
+          0: pw.FlexColumnWidth(4.5),
+          1: pw.FlexColumnWidth(1.4),
+          2: pw.FlexColumnWidth(1.6),
+          3: pw.FlexColumnWidth(1.8),
+          4: pw.FlexColumnWidth(1.8),
+        },
+        children: [
+          pw.TableRow(children: [
+            for (final h in ['Désignation', 'Qté', 'P.A.', 'Valeur achat', 'Valeur vente'])
+              _cell(h, fs, bold: true, bg: PdfColors.blue100),
+          ]),
+          for (final x in rows)
+            pw.TableRow(
+              decoration: toD(x['min_stock']) > 0 && toD(x['qty_total']) <= toD(x['min_stock'])
+                  ? const pw.BoxDecoration(color: PdfColors.red50)
+                  : null,
+              children: [
+                _cell(toS(x['name']), fs),
+                _cell('${qtyFmt(toD(x['qty']))} ${toS(x['unit'])}', fs, align: pw.TextAlign.right),
+                _cell(money(toD(x['buy_price']), dh: false), fs, align: pw.TextAlign.right),
+                _cell(money(toD(x['qty']) * toD(x['buy_price']), dh: false), fs, align: pw.TextAlign.right),
+                _cell(money(toD(x['qty']) * toD(x['sell_price']), dh: false), fs, align: pw.TextAlign.right),
+              ],
+            ),
+        ],
+      ),
+      pw.SizedBox(height: 10),
+      pw.Align(
+        alignment: pw.Alignment.centerRight,
+        child: pw.Container(
+          width: 260,
+          child: pw.Column(children: [
+            _totRow('Produits', 'السلع', '${rows.length}  (${qtyFmt(qt)} u.)', fs),
+            _totRow('Valeur vente', 'قيمة البيع', money(vs), fs),
+            _totRow('Valeur achat', 'قيمة الشراء', money(vb), fs, big: true),
+          ]),
+        ),
+      ),
+    ],
+  ));
+  return doc.save();
+}
+
 PdfPageFormat formatFor(String f) => f == 'A5' ? PdfPageFormat.a5 : PdfPageFormat.a4;
 
 class PdfOut {
+  static Future<void> stockState(List<Map<String, dynamic>> rows, String locName, {required bool share}) async {
+    final bytes = await buildStockPdf(rows, locName);
+    if (share) {
+      await Printing.sharePdf(bytes: bytes, filename: 'Etat-de-stock-${today()}.pdf');
+    } else {
+      await Printing.layoutPdf(
+          onLayout: (_) async => bytes, name: 'Etat de stock', format: PdfPageFormat.a4, dynamicLayout: false);
+    }
+  }
+
   static Future<void> printDoc(PrintData d, String f) async {
     final format = formatFor(f);
     final bytes = await buildDocPdf(d, format);

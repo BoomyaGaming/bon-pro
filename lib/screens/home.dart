@@ -9,9 +9,11 @@ import 'doc_form.dart';
 import 'doc_list.dart';
 import 'partners.dart';
 import 'products.dart';
+import 'profit.dart';
 import 'reports.dart';
 import 'settings.dart';
 import 'stock.dart';
+import 'stock_state.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -53,6 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _Action(tr('Chèques'), Icons.request_quote, Colors.red.shade700, () => _open(const ChequesScreen())),
       _Action(tr('Historique'), Icons.history, Colors.blueGrey, () => _open(const DocList())),
       _Action(tr('Rapport du jour'), Icons.bar_chart, Colors.green.shade700, () => _open(const DayReport())),
+      _Action(tr('Bénéfice'), Icons.savings, Colors.green.shade900, () => _open(const ProfitScreen())),
+      _Action(tr('État de stock'), Icons.fact_check, Colors.cyan.shade800, () => _open(const StockStateScreen())),
     ];
 
     return Scaffold(
@@ -126,6 +130,17 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+            if ((s['low_stock'] ?? 0) > 0)
+              Card(
+                color: Colors.red.shade50,
+                child: ListTile(
+                  leading: const Icon(Icons.warning_amber, color: Colors.red),
+                  title: Text('${tr('Stock bas')}: ${qtyFmt(s['low_stock'] ?? 0)} ${tr('Produits')}',
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _open(const StockStateScreen()),
+                ),
+              ),
             const SizedBox(height: 8),
             GridView.count(
               crossAxisCount: 3,

@@ -157,6 +157,21 @@ const Map<String, String> _ar = {
   'Stock actuel': 'المخزون الحالي',
   'Taux TVA par défaut': 'نسبة الضريبة',
   'Rapport du jour': 'تقرير اليوم',
+  'Bénéfice': 'الربح',
+  'Marge': 'الهامش',
+  'Coût d\'achat': 'تكلفة الشراء',
+  'Jours': 'الأيام',
+  '7 jours': '7 أيام',
+  'Ce mois': 'هاد الشهر',
+  'État de stock': 'حالة المخزون',
+  'Stock bas': 'المخزون ناقص',
+  'Masquer stock 0': 'خبي المخزون 0',
+  'Valeur achat': 'قيمة الشراء',
+  'Valeur vente': 'قيمة البيع',
+  'Stock minimum (alerte)': 'الحد الأدنى للمخزون',
+  '0 = pas d\'alerte': '0 = بلا تنبيه',
+  'Caméra': 'الكاميرا',
+  'Galerie': 'الصور',
 };
 
 TextDirection get appDir => isAr ? TextDirection.rtl : TextDirection.ltr;
