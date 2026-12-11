@@ -101,3 +101,59 @@ class Company {
     return parts.join('  |  ');
   }
 }
+
+/// Facture groupée (plusieurs bons) -> données d'impression
+PrintData invoicePrintData(Map<String, dynamic> f) {
+  final inv = Map<String, dynamic>.from(f['invoice'] as Map);
+  final bons = (f['bons'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  final src = (f['lines'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+  final grouped = toI(inv['grouped']) == 1;
+  final lines = <Map<String, dynamic>>[];
+  if (grouped) {
+    final idx = <String, Map<String, dynamic>>{};
+    for (final l in src) {
+      final key = '${l['product_id']}|${l['name']}|${toD(l['price'])}|${toD(l['tva'])}';
+      final cur = idx[key];
+      if (cur == null) {
+        final c = Map<String, dynamic>.from(l);
+        idx[key] = c;
+        lines.add(c);
+      } else {
+        cur['qty'] = toD(cur['qty']) + toD(l['qty']);
+        cur['total'] = toD(cur['total']) + toD(l['total']);
+      }
+    }
+  } else {
+    for (final l in src) {
+      final c = Map<String, dynamic>.from(l);
+      c['name'] = '${toS(l['name'])} (${toS(l['doc_number'])})';
+      lines.add(c);
+    }
+  }
+  final doc = <String, dynamic>{
+    'kind': 'sale',
+    'type': 'facture',
+    'number': inv['number'],
+    'date': inv['date'],
+    'created': inv['created'],
+    'subtotal': toD(inv['subtotal']),
+    'discount': toD(inv['discount']),
+    'total_ht': toD(inv['total_ht']),
+    'total_tva': toD(inv['total_tva']),
+    'total': toD(inv['total']),
+    'notes': 'Bons de livraison N° ${bons.map((b) => toS(b['number'])).join(', ')}',
+    'location_name': '',
+  };
+  return PrintData(
+    doc: doc,
+    lines: lines,
+    payments: (f['payments'] as List).map((e) => Map<String, dynamic>.from(e as Map)).toList(),
+    partner: f['partner'] == null ? null : Map<String, dynamic>.from(f['partner'] as Map),
+    paid: toD(f['paid']),
+  );
+}
+
+Future<PrintData?> loadInvoicePrintData(int invoiceId) async {
+  final f = await DB.invoiceFull(invoiceId);
+  return f == null ? null : invoicePrintData(f);
+}
