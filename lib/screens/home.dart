@@ -14,6 +14,8 @@ import 'reports.dart';
 import 'settings.dart';
 import 'stock.dart';
 import 'stock_state.dart';
+import 'invoices.dart';
+import 'transfers.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -57,6 +59,9 @@ class _HomeScreenState extends State<HomeScreen> {
       _Action(tr('Rapport du jour'), Icons.bar_chart, Colors.green.shade700, () => _open(const DayReport())),
       _Action(tr('Bénéfice'), Icons.savings, Colors.green.shade900, () => _open(const ProfitScreen())),
       _Action(tr('État de stock'), Icons.fact_check, Colors.cyan.shade800, () => _open(const StockStateScreen())),
+      _Action(tr('Rapport camion'), Icons.local_shipping_outlined, Colors.orange.shade900, () => _open(const TruckReport())),
+      _Action(tr('Bons de chargement'), Icons.swap_horiz, Colors.indigo.shade400, () => _open(const TransferList())),
+      _Action(tr('Factures groupées'), Icons.folder_open, Colors.purple, () => _open(const InvoiceList())),
     ];
 
     return Scaffold(
