@@ -8,6 +8,7 @@ import '../utils.dart';
 import 'common.dart';
 import 'doc_form.dart';
 import 'doc_view.dart';
+import 'invoices.dart';
 
 class PartnerList extends StatefulWidget {
   final String type; // client | supplier
@@ -402,6 +403,29 @@ class _PartnerDetailState extends State<PartnerDetail> {
                     ),
                   ),
                 ]),
+                if (isClient) ...[
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.description),
+                        label: Text(tr('Facturer des bons')),
+                        onPressed: () async {
+                          await go(context, InvoiceBonsScreen(partner: partner));
+                          _load();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.folder_open),
+                        label: Text(tr('Factures groupées')),
+                        onPressed: () => go(context, InvoiceList(partnerId: widget.id)),
+                      ),
+                    ),
+                  ]),
+                ],
               ]),
             ),
           ),
