@@ -32,6 +32,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   };
   final Map<String, TextEditingController> ctrl = {};
   String width = DB.get('ticket_width', '58');
+  String printerType = DB.get('printer_type', 'bt');
   final tva = TextEditingController(text: DB.get('default_tva', '20'));
 
   @override
@@ -162,7 +163,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
         const Divider(height: 32),
 
         // Imprimante
-        Text(tr('Imprimante Bluetooth'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        Text(tr('Imprimante'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+        const SizedBox(height: 6),
+        SegmentedButton<String>(
+          segments: [
+            ButtonSegment(value: 'bt', icon: const Icon(Icons.bluetooth), label: Text(tr('Bluetooth'))),
+            ButtonSegment(value: 'pos', icon: const Icon(Icons.point_of_sale), label: Text(tr('POS intégrée'))),
+          ],
+          selected: {printerType},
+          onSelectionChanged: (s) async {
+            setState(() => printerType = s.first);
+            await DB.set('printer_type', printerType);
+          },
+        ),
+        if (printerType == 'pos')
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(tr('Imprimante intégrée du POS (WD910 / ZCS), papier 58 mm')),
+          ),
+        if (printerType == 'bt') ...[
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.print),
@@ -183,6 +202,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             await DB.set('ticket_width', width);
           },
         ),
+        ],
         const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.receipt),
