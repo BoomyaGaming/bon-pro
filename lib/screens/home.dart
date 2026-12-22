@@ -47,6 +47,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final actions = <_Action>[
       _Action(tr('Nouvelle vente'), Icons.point_of_sale, Colors.blue.shade700,
           () => _open(const DocForm(kind: 'sale'))),
+      _Action(tr('Caisse (scan)'), Icons.qr_code_scanner, Colors.green.shade800,
+          () => _open(const DocForm(kind: 'sale', autoScan: true))),
       _Action(tr('Nouvel achat'), Icons.shopping_cart, Colors.deepPurple,
           () => _open(const DocForm(kind: 'purchase'))),
       _Action(tr('Clients'), Icons.people, Colors.teal, () => _open(const PartnerList(type: 'client'))),
