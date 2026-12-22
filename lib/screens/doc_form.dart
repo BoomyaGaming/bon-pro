@@ -5,12 +5,15 @@ import '../i18n.dart';
 import '../utils.dart';
 import 'common.dart';
 import 'doc_view.dart';
+import 'products.dart';
+import 'scan.dart';
 
 /// Nouvelle vente (bon / facture) ou nouvel achat
 class DocForm extends StatefulWidget {
   final String kind; // sale | purchase
   final Map<String, dynamic>? partner;
-  const DocForm({super.key, required this.kind, this.partner});
+  final bool autoScan;
+  const DocForm({super.key, required this.kind, this.partner, this.autoScan = false});
   @override
   State<DocForm> createState() => _DocFormState();
 }
@@ -30,6 +33,8 @@ class _DocFormState extends State<DocForm> {
   final notes = TextEditingController();
   final pay = PaymentDraft(amount: 0);
   bool saving = false;
+  final scanCtrl = TextEditingController();
+  final scanFocus = FocusNode();
 
   @override
   void initState() {
@@ -37,7 +42,70 @@ class _DocFormState extends State<DocForm> {
     partner = widget.partner;
     if (!isSale) type = 'achat';
     if (isSale) type = DB.get('default_doc_type', 'bon');
-    _init();
+    _init().then((_) {
+      if (widget.autoScan && mounted) _openScanner();
+    });
+  }
+
+  @override
+  void dispose() {
+    scanFocus.dispose();
+    super.dispose();
+  }
+
+  /// Ajoute (ou +1) le produit qui a ce code-barre. Retourne un message court.
+  Future<String?> _addByCode(String code) async {
+    final p = await DB.productByCode(code);
+    if (!mounted) return null;
+    if (p == null) return '✗ $code : ${tr('Produit introuvable')}';
+    final pid = toI(p['id'])!;
+    final existing = lines.where((l) => l.productId == pid).toList();
+    LineDraft line;
+    if (existing.isNotEmpty) {
+      line = existing.first;
+      line.qty += 1;
+    } else {
+      line = LineDraft(
+        productId: pid,
+        name: toS(p['name']),
+        nameAr: toS(p['name_ar']).isEmpty ? null : toS(p['name_ar']),
+        unit: toS(p['unit']).isEmpty ? null : toS(p['unit']),
+        qty: 1,
+        price: isSale ? toD(p['sell_price']) : toD(p['buy_price']),
+        tva: toD(p['tva']),
+      );
+      lines.add(line);
+      if (locationId != null) available[pid] = await DB.stockQty(pid, locationId!);
+    }
+    if (mounted) setState(() {});
+    return '✓ ${line.name}  x${qtyFmt(line.qty)}\n${tr('Total')}: ${money(total)}';
+  }
+
+  Future<void> _scanSubmitted(String v) async {
+    final code = v.trim();
+    scanCtrl.clear();
+    if (code.isEmpty) return;
+    final p = await DB.productByCode(code);
+    if (!mounted) return;
+    if (p == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$code : ${tr('Produit introuvable')}'),
+        action: SnackBarAction(
+          label: tr('Nouveau produit'),
+          onPressed: () async {
+            await go(context, ProductForm(product: {'code': code}));
+            if (mounted) _addByCode(code);
+          },
+        ),
+      ));
+    } else {
+      await _addByCode(code);
+    }
+    if (mounted) scanFocus.requestFocus();
+  }
+
+  Future<void> _openScanner() async {
+    await go(context, ScanPage(continuous: true, onCode: _addByCode));
   }
 
   Future<void> _init() async {
@@ -248,6 +316,28 @@ class _DocFormState extends State<DocForm> {
             icon: const Icon(Icons.add),
             label: Text(tr('Ajouter produit')),
             onPressed: _addProduct,
+          ),
+        ]),
+        const SizedBox(height: 6),
+        Row(children: [
+          Expanded(
+            child: TextField(
+              controller: scanCtrl,
+              focusNode: scanFocus,
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.qr_code_scanner),
+                hintText: tr('Scanner ou taper le code'),
+              ),
+              onSubmitted: _scanSubmitted,
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton.filled(
+            iconSize: 28,
+            tooltip: tr('Scanner'),
+            icon: const Icon(Icons.photo_camera),
+            onPressed: _openScanner,
           ),
         ]),
         const SizedBox(height: 6),
