@@ -7,6 +7,7 @@ import '../db.dart';
 import '../i18n.dart';
 import '../utils.dart';
 import 'common.dart';
+import 'scan.dart';
 
 class ProductList extends StatefulWidget {
   const ProductList({super.key});
@@ -203,7 +204,21 @@ class _ProductFormState extends State<ProductForm> {
         ),
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: TextField(controller: code, decoration: InputDecoration(labelText: tr('Référence / code')))),
+          Expanded(
+            child: TextField(
+              controller: code,
+              decoration: InputDecoration(
+                labelText: tr('Référence / code'),
+                suffixIcon: IconButton(
+                  icon: const Icon(Icons.qr_code_scanner),
+                  onPressed: () async {
+                    final c = await go<String>(context, const ScanPage());
+                    if (c != null) setState(() => code.text = c);
+                  },
+                ),
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
               child: TextField(
