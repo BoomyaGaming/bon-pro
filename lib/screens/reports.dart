@@ -61,7 +61,7 @@ class _DayReportState extends State<DayReport> {
       items.add(TPair('${toS(x['name'])} x${qtyFmt(toD(x['qty']))}', money(toD(x['total']), dh: false), size: 18 * big));
     }
     items.add(TSpace(10));
-    final err = await BtPrinter.printBytes(await ticketBytes(items, w));
+    final err = await BtPrinter.printTicket(items, w);
     if (mounted) snack(context, err ?? tr('Impression envoyée'), error: err != null);
   }
 
