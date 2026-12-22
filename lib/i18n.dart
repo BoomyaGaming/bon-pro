@@ -90,6 +90,12 @@ const Map<String, String> _ar = {
   'Feuille A4': 'ورقة A4',
   'Feuille A5': 'ورقة A5',
   'Imprimante Bluetooth': 'طابعة بلوتوث',
+  'Imprimante': 'الطابعة',
+  'Bluetooth': 'بلوتوث',
+  'POS intégrée': 'طابعة POS المدمجة',
+  'Imprimante intégrée du POS (WD910 / ZCS), papier 58 mm': 'الطابعة المدمجة فـ POS (WD910 / ZCS)، ورق 58 mm',
+  'Imprimante POS non disponible': 'طابعة POS ما متوفراش',
+  'Erreur imprimante POS': 'مشكل فـ طابعة POS',
   'Choisir imprimante': 'اختار الطابعة',
   'Test impression': 'تجربة الطبع',
   'Infos société': 'معلومات الشركة',
@@ -192,6 +198,11 @@ const Map<String, String> _ar = {
   'Vendu': 'المباع',
   'Retour': 'المرجوع',
   'Fin': 'النهاية',
+  'Scanner': 'سكانير',
+  'Terminé': 'سالينا',
+  'Produit introuvable': 'السلعة ما كايناش',
+  'Scanner ou taper le code': 'سكاني ولا كتب الكود',
+  'Caisse (scan)': 'الصندوق (سكان)',
 };
 
 TextDirection get appDir => isAr ? TextDirection.rtl : TextDirection.ltr;

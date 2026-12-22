@@ -118,7 +118,7 @@ class _TransferViewState extends State<TransferView> {
       TPair('Magasinier', 'Chauffeur', size: 17 * big),
       TSpace(40),
     ]);
-    final err = await BtPrinter.printBytes(await ticketBytes(items, w));
+    final err = await BtPrinter.printTicket(items, w);
     if (mounted) snack(context, err ?? tr('Impression envoyée'), error: err != null);
   }
 
@@ -315,7 +315,7 @@ class _TruckReportState extends State<TruckReport> {
       items.add(TPair(methodLabelFr(toS(y['method'])), money(toD(y['total'])), size: 18 * big));
     }
     items.add(TSpace(10));
-    final err = await BtPrinter.printBytes(await ticketBytes(items, w));
+    final err = await BtPrinter.printTicket(items, w);
     if (mounted) snack(context, err ?? tr('Impression envoyée'), error: err != null);
   }
 

@@ -5,6 +5,7 @@ import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 import '../db.dart';
 import '../i18n.dart';
+import 'pos.dart';
 import 'print_data.dart';
 import 'ticket.dart';
 
@@ -53,24 +54,28 @@ class BtPrinter {
     return null;
   }
 
-  static int widthFor(int mm) => mm == 80 ? dots80 : dots58;
+  /// L'imprimante intégrée du POS est toujours 58 mm.
+  static int widthFor(int mm) => PosPrinter.enabled ? dots58 : (mm == 80 ? dots80 : dots58);
+
+  /// Imprime un ticket sur l'imprimante choisie (POS intégrée ou Bluetooth).
+  static Future<String?> printTicket(List<TItem> items, int w) async {
+    if (PosPrinter.enabled) return PosPrinter.printItems(items);
+    return printBytes(await ticketBytes(items, w));
+  }
 
   static Future<String?> printDoc(PrintData d, int mm) async {
     final w = widthFor(mm);
-    final bytes = await ticketBytes(buildDocTicket(d, w), w);
-    return printBytes(bytes);
+    return printTicket(buildDocTicket(d, w), w);
   }
 
   static Future<String?> printStatement(
       Map<String, dynamic> partner, List<Map<String, dynamic>> st, int mm) async {
     final w = widthFor(mm);
-    final bytes = await ticketBytes(buildStatementTicket(partner, st, w), w);
-    return printBytes(bytes);
+    return printTicket(buildStatementTicket(partner, st, w), w);
   }
 
   static Future<String?> printTest(int mm) async {
     final w = widthFor(mm);
-    final bytes = await ticketBytes(buildTestTicket(w), w);
-    return printBytes(bytes);
+    return printTicket(buildTestTicket(w), w);
   }
 }

@@ -258,6 +258,14 @@ class DB {
     return id;
   }
 
+  /// Produit par code-barre / référence (scan)
+  static Future<Map<String, dynamic>?> productByCode(String code) async {
+    final c = code.trim();
+    if (c.isEmpty) return null;
+    final r = await db.query('products', where: 'active=1 AND TRIM(code)=?', whereArgs: [c], limit: 1);
+    return r.isEmpty ? null : r.first;
+  }
+
   static Future<void> deleteProduct(int id) async {
     await db.update('products', {'active': 0}, where: 'id=?', whereArgs: [id]);
   }
