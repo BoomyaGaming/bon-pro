@@ -84,7 +84,7 @@ class _StockStateScreenState extends State<StockStateScreen> {
     items.add(TRow('Produits', 'السلع', '${list.length}', size: 19 * big));
     items.add(TRow('Valeur achat', 'القيمة', money(vb), size: 21 * big, bold: true));
     items.add(TSpace(10));
-    final err = await BtPrinter.printBytes(await ticketBytes(items, w));
+    final err = await BtPrinter.printTicket(items, w);
     if (mounted) snack(context, err ?? tr('Impression envoyée'), error: err != null);
   }
 
